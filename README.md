@@ -3,8 +3,12 @@
 Quiz em pixel art para estudar para a prova teórica da CNH, com as 1.500 questões do **Banco Nacional de Questões** (CNH do Brasil – Ministério dos Transportes / Senatran). Cada questão vem com uma cena animada em pixel art (estilo top‑down 16‑bit) ou uma ilustração do tema, e 136 placas do CTB desenhadas por código.
 
 ## Como jogar
+Clique aqui para jogar no browser
+https://ismarwolf.github.io/carteira-de-primeira/
 
-Abra o `index.html` no navegador. Não precisa de servidor nem de instalação.
+ou
+
+Baixe o código e abra o `index.html` no navegador. Não precisa de servidor nem de instalação.
 
 - **Trilha:** 4 módulos com lições de 10 questões. Cada módulo termina com uma prova, que é liberada depois de concluir todas as lições e exige 70% de acertos.
 - **Placas:** biblioteca com as placas de regulamentação, advertência, serviços e turísticas, além de um quiz que prioriza as placas que você ainda não acertou.
