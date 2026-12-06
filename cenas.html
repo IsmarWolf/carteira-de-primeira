@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Carteira de Primeira — Visualizador de Cenas Pixel Art</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0e0e16; --panel:#1a1a28; --line:#33334a; --acc:#f2c230; --txt:#e8e6dc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:'Press Start 2P', monospace; font-size:10px; display:flex; flex-direction:column; align-items:center; padding:20px; gap:14px; }
+  h1 { color:var(--acc); font-size:16px; margin:0; letter-spacing:1px; text-shadow:3px 3px 0 #7a2a10; }
+  .frame { padding:8px; background:#000; border:4px solid var(--line); box-shadow:0 0 0 4px #000, 8px 8px 0 #000; }
+  canvas { display:block; width:min(960px, 92vw); image-rendering:pixelated; image-rendering:crisp-edges; }
+  .legenda { min-height:22px; color:#9fe0ff; text-align:center; line-height:1.6; max-width:960px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:980px; }
+  button, select { font-family:inherit; font-size:9px; background:var(--panel); color:var(--txt); border:3px solid var(--line); padding:9px 10px; cursor:pointer; }
+  button:hover, button.on { border-color:var(--acc); color:var(--acc); }
+  label { display:flex; flex-direction:column; gap:6px; color:#8a8aa8; }
+  pre { background:var(--panel); border:3px solid var(--line); padding:12px; width:min(960px,92vw); overflow:auto; color:#b8f0a8; margin:0; line-height:1.6; }
+  .warn { color:#ff7a6a; }
+</style>
+</head>
+<body>
+  <h1>CARTEIRA DE PRIMEIRA · CENAS</h1>
+  <div class="frame"><canvas id="cv"></canvas></div>
+  <div class="legenda" id="leg"></div>
+  <div class="row" id="presets"></div>
+  <div class="row">
+    <label>tipo_via<select id="tipo_via"></select></label>
+    <label>clima<select id="clima"></select></label>
+    <label>placa_id<select id="placa_id"></select></label>
+    <label>acao_veiculos<select id="acao_veiculos"></select></label>
+    <label>animação<button id="anim" class="on">ON</button></label>
+    <label>exportar<button id="png">PNG</button></label>
+  </div>
+  <pre id="json"></pre>
+
+<script src="PlacasCTB.js"></script>
+<script src="PixelSceneRenderer.js"></script>
+<script>
+  const R = PixelSceneRenderer, cat = R.CATALOG;
+  const renderer = new R(document.getElementById('cv'), { scale: 6 });
+
+  const EXEMPLOS = [
+    { nome: '1 · Ultrapassagem', cena: { tipo_via: 'rodovia_simples', clima: 'sol', placa_id: 'R-7', acao_veiculos: 'ultrapassagem_proibida' },
+      legenda: 'Carro azul ultrapassando em faixa dupla amarela contínua, com caminhão vindo no sentido oposto' },
+    { nome: '2 · Preferência', cena: { tipo_via: 'cruzamento', clima: 'sol', placa_id: null, acao_veiculos: 'preferencia_direita' },
+      legenda: 'Cruzamento sem sinalização: o carro vermelho, que vem pela direita do azul, tem a preferência' },
+    { nome: '3 · Escolares', cena: { tipo_via: 'area_escolar', clima: 'neblina', placa_id: 'A-33b', acao_veiculos: 'pedestre_faixa' },
+      legenda: 'Crianças atravessando a faixa em frente à escola sob neblina; veículos parados aguardando' },
+    { nome: '4 · Guia rebaixada', cena: { tipo_via: 'calcada_garagem', clima: 'noite', placa_id: 'R-6a', acao_veiculos: 'estacionado_irregular' },
+      legenda: 'À noite, carro cinza estacionado em frente à guia rebaixada, bloqueando a saída da garagem' },
+    { nome: '5 · Aquaplanagem', cena: { tipo_via: 'rodovia_dupla', clima: 'chuva', placa_id: 'R-19', placa_valor: 80, acao_veiculos: 'velocidade_alta' },
+      legenda: 'Carro vermelho em alta velocidade na pista molhada, com risco de aquaplanagem e radar à frente' }
+  ];
+
+  let cena = { ...EXEMPLOS[0].cena }, legenda = EXEMPLOS[0].legenda, animar = true;
+
+  function fill(id, values) {
+    const s = document.getElementById(id);
+    s.innerHTML = values.map(v => `<option value="${v ?? ''}">${v ?? '(nenhuma)'}</option>`).join('');
+    s.onchange = () => { cena[id] = s.value || null; legenda = '(cena personalizada)'; marcar(-1); draw(); };
+  }
+  fill('tipo_via', cat.tipo_via);
+  fill('clima', cat.clima);
+  fill('placa_id', [null, ...PlacasCTB.lista()]);
+  fill('acao_veiculos', cat.acao_veiculos);
+
+  const pres = document.getElementById('presets');
+  EXEMPLOS.forEach((ex, i) => {
+    const b = document.createElement('button'); b.textContent = ex.nome;
+    b.onclick = () => { cena = { ...ex.cena }; legenda = ex.legenda; marcar(i); draw(); };
+    pres.appendChild(b);
+  });
+  function marcar(i) { [...pres.children].forEach((b, j) => b.classList.toggle('on', i === j)); }
+
+  function draw() {
+    for (const k of ['tipo_via', 'clima', 'placa_id', 'acao_veiculos']) document.getElementById(k).value = cena[k] || '';
+    animar ? renderer.play(cena) : (renderer.stop(), renderer.render(cena, 0));
+    const erros = R.validate(cena);
+    const placa = cena.placa_id ? ` · ${cena.placa_id}: ${(PlacasCTB.info(cena.placa_id)||{}).nome || '?'}` : '';
+    document.getElementById('leg').innerHTML = legenda + `<br><span style="color:#8a8aa8">${placa}</span>` +
+      (erros.length ? `<br><span class="warn">${erros.join(' | ')}</span>` : '');
+    document.getElementById('json').textContent = JSON.stringify({ cena_pixel: cena, legenda_visual: legenda }, null, 2);
+  }
+  document.getElementById('anim').onclick = e => { animar = !animar; e.target.textContent = animar ? 'ON' : 'OFF'; e.target.classList.toggle('on', animar); draw(); };
+  document.getElementById('png').onclick = () => { const a = document.createElement('a'); a.href = R.toDataURL(cena, 6); a.download = 'cena.png'; a.click(); };
+
+  marcar(0); draw();
+</script>
+</body>
+</html>
