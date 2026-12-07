@@ -8,6 +8,8 @@
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const embaralhar = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const TAM_LICAO = 10;
+  const NOTA_ATALHO = 80, TAM_ATALHO = 15; // mini-prova "já sei isso": 12 de 15 libera a prova do módulo
+  let animarLiberacao = null; // módulo cujo caminho deve acender na volta para a trilha
   const NOTA_PROVA = 70; // % mínima de acertos para passar (igual à prova do DETRAN: 21 de 30)
   // Combo: acertos seguidos multiplicam o XP de cada acerto
   // Cada acerto seguido soma +1 no multiplicador (x2, x3, x4…), até x10. A cor muda por faixa.
@@ -134,31 +136,38 @@
     const teste = Q.filter(q => q.parte === 2 && q.modulo === m).map(q => q.id);
     const prova = `m${m}-prova`;
     LICOES[prova] = { titulo: `Módulo ${m} · prova`, ids: teste, prova: true };
-    return { m, titulo: DATA.modulos[m], licoes, prova };
+    const atalho = `m${m}-atalho`;
+    LICOES[atalho] = { titulo: `Módulo ${m} · mini-prova`, ids: base.map(q => q.id), atalho: true, m };
+    return { m, titulo: DATA.modulos[m], licoes, prova, atalho };
   });
 
+  const metadeLicoes = mod => Math.ceil(mod.licoes.length / 2);
   function telaTrilha() {
     const offs = [0, 56, 92, 56, 0, -56, -92, -56];
     let atualMarcado = false;
     const html = TRILHA.map(mod => {
       const feitas = mod.licoes.filter(id => P.feitas[id]).length;
+      const pulou = !!(P.atalhos || {})[mod.m];
       const nos = mod.licoes.map((id, i) => {
-        const liberada = i === 0 || P.feitas[mod.licoes[i - 1]];
+        const liberada = i === 0 || P.feitas[mod.licoes[i - 1]] || pulou;
         const feito = !!P.feitas[id];
         const atual = liberada && !feito && !atualMarcado; if (atual) atualMarcado = true;
-        const cls = feito ? 'feito' : liberada ? (atual ? 'atual' : '') : 'bloq';
+        const cls = (feito ? 'feito' : liberada ? (atual ? 'atual' : '') : 'bloq') + (pulou && !feito ? ' pulada' : '');
         const rot = feito ? '✓' : (i + 1);
-        return `<button class="no ${cls}" style="--dx:${offs[i % offs.length]}px" data-licao="${id}" ${liberada ? '' : 'aria-disabled="true"'} aria-label="Lição ${i + 1}${feito ? ', concluída' : liberada ? '' : ', bloqueada'}">
+        return `<button class="no ${cls}" style="--dx:${offs[i % offs.length]}px;--i:${i}" data-licao="${id}" ${liberada ? '' : 'aria-disabled="true"'} aria-label="Lição ${i + 1}${feito ? ', concluída' : liberada ? '' : ', bloqueada'}">
           <span class="losango"></span><span class="rot">${rot}</span>${atual ? '<span class="balao">Começar</span>' : ''}</button>`;
       }).join('');
       const provaFeita = P.feitas[mod.prova];
-      const provaLiberada = feitas >= mod.licoes.length;
+      const provaLiberada = feitas >= mod.licoes.length || pulou;
       const tentativa = (P.provas || {})[mod.prova];
       return `<section class="modulo">
         <div class="modulo-cab"><div><h2>Módulo ${mod.m}</h2><p>${esc(mod.titulo)}</p></div><span class="pct">${feitas}/${mod.licoes.length}</span></div>
-        <div class="estrada">${nos}
-          <button class="no prova ${provaFeita ? 'feito' : provaLiberada ? '' : 'bloq'}" data-licao="${mod.prova}" ${provaLiberada ? '' : 'aria-disabled="true"'} aria-label="Prova do módulo ${mod.m}, ${LICOES[mod.prova].ids.length} questões${provaLiberada ? '' : ', bloqueada até concluir as lições'}">
-            <span class="losango"></span><span class="rot">${provaFeita ? '✓' : provaLiberada ? 'PROVA' : '🔒'}</span>${tentativa && !provaFeita ? `<span class="nota-prova">${tentativa.melhor}%</span>` : ''}</button>
+        ${!pulou && !provaFeita && feitas < mod.licoes.length ? (feitas >= metadeLicoes(mod)
+          ? `<button class="atalho-btn" data-acao="atalho" data-mod="${mod.m}"><span class="atalho-ic" aria-hidden="true">»</span><span><b>Já sei isso</b><small>Faça uma mini-prova de ${TAM_ATALHO} questões e vá direto para a prova</small></span></button>`
+          : `<button class="atalho-btn travado" data-acao="atalho-travado" data-mod="${mod.m}" aria-disabled="true"><span class="atalho-ic" aria-hidden="true">🔒</span><span><b>Já sei isso</b><small>Libera na metade do módulo: ${feitas} de ${metadeLicoes(mod)} lições</small><i class="atalho-barra"><i style="width:${Math.round(feitas / metadeLicoes(mod) * 100)}%"></i></i></span></button>`) : ''}
+        <div class="estrada ${animarLiberacao === mod.m ? 'liberando' : ''}" style="--n:${mod.licoes.length}">${nos}
+          <button class="no prova ${provaFeita ? 'feito' : provaLiberada ? '' : 'bloq'}" data-licao="${mod.prova}" ${provaLiberada ? '' : 'aria-disabled="true"'} aria-label="Prova do módulo ${mod.m}, ${LICOES[mod.prova].ids.length} questões${provaLiberada ? '' : ', bloqueada até concluir as lições'}" style="--i:${mod.licoes.length}">
+            <span class="losango"></span><span class="rot">${provaFeita ? '✓' : provaLiberada ? 'PROVA' : '🔒'}</span>${tentativa && !provaFeita ? `<span class="nota-prova">${tentativa.melhor}%</span>` : ''}${animarLiberacao === mod.m ? '<span class="balao balao-prova">Prova liberada!</span>' : ''}</button>
         </div></section>`;
     }).join('');
     return `<h1 class="titulo-sec">Trilha</h1><p class="sub">Lições de ${TAM_LICAO} questões do Banco Nacional. Cada módulo termina com uma prova.</p>
@@ -195,6 +204,49 @@
       <div class="acoes"><button class="btn largo" data-acao="praticar-placa" data-placa="${c}">Praticar esta placa</button><button class="btn fantasma largo" data-acao="fechar">Fechar</button></div></div>`;
     f.hidden = false; SFX.abrir(); desenharPlacas(f); $('.folha .btn', f).focus();
   }
+  function tocarLiberacao(m, depois) {
+    const est = $('#app .estrada.liberando'); if (!est) { if (depois) depois(); return; }
+    est.scrollIntoView({ block: 'start', behavior: reduzMov() ? 'auto' : 'smooth' });
+    const nos = est.querySelectorAll('.no'), n = nos.length, passo = Math.max(45, Math.min(110, 2200 / n));
+    est.style.setProperty('--passo', passo + 'ms');
+    if (reduzMov()) { if (depois) depois(); return; }
+    nos.forEach((no, i) => setTimeout(() => {
+      tom(nota(72 + Math.min(i, 24) * 0.5), 0.07, { type: 'triangle', vol: 0.07 });
+      if (i % 4 === 0 || i === n - 1) no.scrollIntoView({ block: 'center', behavior: 'smooth' }); // a câmera acompanha o caminho acendendo
+      if (i === n - 1) { TON_FINAL(); confete(no); if (depois) setTimeout(depois, 700); }
+    }, 500 + i * passo));
+  }
+  function abrirAtalho(m) {
+    const f = $('#folha'), min = Math.ceil(TAM_ATALHO * NOTA_ATALHO / 100);
+    f.innerHTML = `<div class="folha" role="dialog" aria-modal="true" aria-labelledby="atalho-tit">
+      <canvas data-desenha="A-26a" data-res="48"></canvas>
+      <h2 id="atalho-tit">Já sabe o módulo ${m}?</h2>
+      <p class="meta">Mini-prova com ${TAM_ATALHO} questões sorteadas do módulo. Acerte ${min} (${NOTA_ATALHO}%) e a prova do módulo é liberada na hora, sem precisar fazer todas as lições.<br>Como na prova, o resultado só aparece no fim.</p>
+      <div class="acoes"><button class="btn largo" data-acao="atalho-comecar" data-mod="${m}">Começar a mini-prova</button>
+      <button class="btn fantasma largo" data-acao="fechar">Agora não</button></div></div>`;
+    f.hidden = false; SFX.abrir(); desenharPlacas(f); $('.folha .btn', f).focus();
+  }
+  function iniciarAtalho(m) {
+    const L = LICOES[`m${m}-atalho`], mod = TRILHA.find(x => x.m === m);
+    const vistas = new Set(mod.licoes.filter(id => P.feitas[id]).flatMap(id => LICOES[id].ids)); // já respondidas nas lições
+    P.atalhoUsadas = P.atalhoUsadas || {};
+    let usadas = new Set(P.atalhoUsadas[m] || []);
+    const chave = q => q.pergunta + '|' + (q.placa_id || '');
+    const montar = () => {
+      const ja = new Set(), lista = [];
+      for (const id of embaralhar(L.ids)) {
+        const q = POR_ID[id], k = chave(q);
+        if (vistas.has(id) || usadas.has(id) || ja.has(k)) continue;
+        ja.add(k); lista.push(id); if (lista.length === TAM_ATALHO) break;
+      }
+      return lista;
+    };
+    let ids = montar();
+    if (ids.length < TAM_ATALHO) { usadas = new Set(); P.atalhoUsadas[m] = []; ids = montar(); } // acabaram as inéditas: recomeça o rodízio
+    P.atalhoUsadas[m] = [...usadas, ...ids]; salvar();
+    iniciar(ids.map(id => ({ tipo: 'q', q: POR_ID[id] })), { id: `m${m}-atalho`, titulo: L.titulo, prova: true, atalho: true, m });
+  }
+
   function abrirProva(pid) {
     const L = LICOES[pid], t = (P.provas || {})[pid], n = L.ids.length, min = Math.ceil(n * NOTA_PROVA / 100);
     const f = $('#folha');
@@ -233,7 +285,8 @@
     $('#app').innerHTML = aba === 'placas' ? telaPlacas() : aba === 'revisar' ? telaRevisar() : telaTrilha();
     pulsar($('#app'), 'troca');
     desenharPlacas($('#app'));
-    if (aba === 'trilha') { const at = $('.no.atual'); if (at && !rota.rolou) { rota.rolou = true; at.scrollIntoView({ block: 'center' }); } }
+    if (aba === 'trilha' && animarLiberacao) { tocarLiberacao(animarLiberacao); animarLiberacao = null; }
+    else if (aba === 'trilha') { const at = $('.no.atual'); if (at && !rota.rolou) { rota.rolou = true; at.scrollIntoView({ block: 'center' }); } }
   }
   window.addEventListener('hashchange', rota);
 
@@ -249,7 +302,7 @@
     if (t.dataset.licao) {
       const L = LICOES[t.dataset.licao];
       if (t.getAttribute('aria-disabled')) {
-        if (L.prova) { const mod = TRILHA.find(m => m.prova === t.dataset.licao), falta = mod.licoes.filter(id => !P.feitas[id]).length; avisar(`Conclua as lições do módulo ${mod.m} para liberar a prova. Faltam ${falta}.`); }
+        if (L.prova) { const mod = TRILHA.find(m => m.prova === t.dataset.licao), falta = mod.licoes.filter(id => !P.feitas[id]).length; avisar(`Conclua as lições do módulo ${mod.m} para liberar a prova. Faltam ${falta}, ou faça a mini-prova "Já sei isso".`); }
         return;
       }
       if (L.prova) return abrirProva(t.dataset.licao);
@@ -259,6 +312,9 @@
     if (t.dataset.estilo) { SFX.nav(); P.pixel = t.dataset.estilo === 'pixel'; salvar(); rota(); return; }
     const a = t.dataset.acao;
     if (a === 'fechar') return fecharFolha();
+    if (a === 'atalho-travado') { const mod = TRILHA.find(x => x.m === +t.dataset.mod), f = mod.licoes.filter(id => P.feitas[id]).length; SFX.fechar(); return avisar(`O atalho libera quando você fizer metade das lições do módulo. Faltam ${metadeLicoes(mod) - f}.`); }
+    if (a === 'atalho') return abrirAtalho(+t.dataset.mod);
+    if (a === 'atalho-comecar') { fecharFolha(); return iniciarAtalho(+t.dataset.mod); }
     if (a === 'prova-comecar') { fecharFolha(); return iniciarProva(t.dataset.prova); }
     if (a === 'prova-estudar') { fecharFolha(); return telaEstudo(t.dataset.prova, []); }
     if (a === 'quiz-placas') return iniciar(quizPlacas(PlacasCTB.lista()), { titulo: 'Quiz de placas' });
@@ -358,7 +414,7 @@
         <div class="prog-feito" style="width:${pct}%"></div>${sinais}<img class="carrinho ${atravessou ? 'furou' : ''}" alt="" src="${CARRO}" style="left:${Math.max(4, Math.min(97, pct))}%"></div>
       ${S.meta.prova ? '' : comboHud()}
       ${S.meta.infinito ? `<div class="contador" aria-label="${S.acertos} acertos">⚡${S.acertos}</div>` : ''}
-      ${S.meta.prova ? '' : `<div class="vidas" aria-label="${S.vidas} vidas">${coracao}<span>${S.vidas}</span></div>`}
+      ${S.meta.prova || S.meta.semVidas ? '' : `<div class="vidas" aria-label="${S.vidas} vidas">${coracao}<span>${S.vidas}</span></div>`}
     </div>`;
   }
 
@@ -469,12 +525,12 @@
       SFX.certo(S.combo);
     } else {
       S.errosSessao.add(chave);
-      if (!S.meta.prova) S.vidas--;
+      if (!S.meta.prova && !S.meta.semVidas) S.vidas--;
       if (S.meta.infinito) S.itens.splice(Math.min(S.i + 5, S.itens.length), 0, it);
-      else { S.itens.push(it); S.total++; } // volta no fim
+      else if (!S.meta.semRepetir) { S.itens.push(it); S.total++; } // volta no fim
       S.feitos++;
       S.comboPerdido = (S.combo || 0) >= 2 ? S.combo : 0;
-      S.combo = 0; S.ganho = 0; S.subiuCombo = null; SFX.errado(); if (!S.meta.prova) SFX.vida();
+      S.combo = 0; S.ganho = 0; S.subiuCombo = null; SFX.errado(); if (!S.meta.prova && !S.meta.semVidas) SFX.vida();
     }
     const rod = $('#licao .rodape');
     rod.dataset.estado = certo ? 'certo' : 'errado';
@@ -487,13 +543,13 @@
     if (S.combo >= 3 && S.combo > (P.melhorCombo || 0)) { P.melhorCombo = S.combo; S.recordeCombo = true; }
     $('#licao .hud').outerHTML = hud();
     if (certo) { confete($('#licao .opcao.certa')); pulsar($('#licao .prog'), 'pula'); }
-    else if (!S.meta.prova) pulsar($('#licao .vidas'), 'perde');
+    else if (!S.meta.prova && !S.meta.semVidas) pulsar($('#licao .vidas'), 'perde');
     $('#licao [data-l="continuar"]').focus();
   }
 
   function continuar() {
-    if (S && (S.vidas > 0 || S.meta.prova) && S.i + 1 < S.itens.length) SFX.continuar();
-    if (!S.meta.prova && S.vidas <= 0) return telaFim(false);
+    if (S && (S.vidas > 0 || S.meta.prova || S.meta.semVidas) && S.i + 1 < S.itens.length) SFX.continuar();
+    if (!S.meta.prova && !S.meta.semVidas && S.vidas <= 0) return telaFim(false);
     S.i++;
     if (S.meta.infinito && S.itens.length - S.i < 4) S.itens.push(...loteInfinito());
     if (S.i >= S.itens.length) return telaFim(true);
@@ -538,8 +594,61 @@
     desenharPlacas($('#licao')); $('#licao .btn').focus();
   }
 
+  function telaFimAtalho() {
+    const n = S.base.length, pct = Math.round(S.acertos / n * 100), passou = pct >= NOTA_ATALHO, m = S.meta.m;
+    if (passou) { P.atalhos = P.atalhos || {}; P.atalhos[m] = true; S.xp = S.acertos * 10; P.xp += S.xp; registrarDia(); }
+    salvar();
+    const min = Math.ceil(n * NOTA_ATALHO / 100);
+    S.fimProva = { pid: S.meta.id, erradas: S.base.filter((it, i) => S.res[i] === false).map(it => it.q.id), ids: S.base.map(it => it.q.id), m };
+    $('#licao').innerHTML = `<div></div><div class="palco"><div class="fim" role="status">
+        <div class="recap"><div class="recap-pista"><span hidden></span>${S.base.map((_, i) => `<span class="sinal" style="left:${((i + 1) / (n + 1)) * 100}%"></span>`).join('')}<img class="recap-carro" alt="" src="${CARRO}"><span class="recap-combo" hidden></span></div></div>
+        <canvas data-desenha="${passou ? 'A-26a' : 'R-1'}" data-res="48"></canvas>
+        <h1>${passou ? 'Você já sabe!' : 'Quase lá'}</h1>
+        <p class="sub" style="margin:0">Você acertou ${S.acertos} de ${n} (${pct}%).
+          ${passou ? `<br><b class="destaque-amarelo">Agora você pode ir direto para a prova, se quiser.</b> As lições continuam abertas para praticar.` : `Para liberar a prova são ${min} acertos. Você errou ${n - S.acertos}: responda essas de novo e, se chegar a ${min}, a prova é liberada.`}</p>
+        ${erradasHtml(S.fimProva.erradas)}
+        <div style="display:grid;gap:14px;width:100%">
+          ${passou ? `<button class="btn largo" data-l="ir-prova">Ir direto para a prova</button><button class="btn fantasma largo" data-l="ver-caminho">Voltar para a trilha</button>`
+            : `<button class="btn largo" data-l="atalho-segunda">Responder de novo as ${S.fimProva.erradas.length} que errei</button><button class="btn azul largo" data-l="prova-estudo">Só estudar as respostas</button><button class="btn fantasma largo" data-l="sair">Voltar às lições</button>`}
+        </div></div></div><div></div>`;
+    desenharPlacas($('#licao')); $('#licao .btn').focus();
+    tocarRecap(S.res.slice(), n, passou, pct === 100);
+  }
+
+  function erradasHtml(ids) {
+    if (!ids || !ids.length) return '';
+    return `<div class="lista-erradas"><h3>Você errou ${ids.length === 1 ? 'esta' : 'estas'}:</h3><ol>${ids.map(id => `<li><span class="x" aria-hidden="true">✕</span>${esc(POR_ID[id].pergunta)}</li>`).join('')}</ol></div>`;
+  }
+  // 2ª chance da mini-prova: só as que errou, com explicação, sem vidas e sem repetir
+  function iniciarSegunda() {
+    const f = S.fimProva, primeiro = S.acertos, total = S.base.length;
+    iniciar(f.erradas.map(id => ({ tipo: 'q', q: POR_ID[id] })), { id: f.pid, titulo: 'Segunda chance', segunda: true, semVidas: true, semRepetir: true, m: f.m, primeiro, total });
+  }
+  function telaFimSegunda() {
+    const M = S.meta, recuperadas = S.res.filter(x => x).length, final = M.primeiro + recuperadas;
+    const pct = Math.round(final / M.total * 100), passou = pct >= NOTA_ATALHO, min = Math.ceil(M.total * NOTA_ATALHO / 100), n = S.base.length;
+    if (passou) { P.atalhos = P.atalhos || {}; P.atalhos[M.m] = true; }
+    P.xp += S.xp; registrarDia(); salvar();
+    const ainda = S.base.filter((it, i) => !S.res[i]).map(it => it.q.id);
+    S.fimProva = { pid: M.id, erradas: ainda, ids: S.base.map(it => it.q.id), m: M.m };
+    $('#licao').innerHTML = `<div></div><div class="palco"><div class="fim" role="status">
+        <div class="recap"><div class="recap-pista">${S.base.map((_, i) => `<span class="sinal" style="left:${((i + 1) / (n + 1)) * 100}%"></span>`).join('')}<img class="recap-carro" alt="" src="${CARRO}"><span class="recap-combo" hidden></span></div></div>
+        <canvas data-desenha="${passou ? 'A-26a' : 'R-1'}" data-res="48"></canvas>
+        <h1>${passou ? 'Recuperou!' : 'Ainda não deu'}</h1>
+        <p class="sub" style="margin:0">Você corrigiu ${recuperadas} de ${n}. Nota final: ${final} de ${M.total} (${pct}%).
+          ${passou ? `<br><b class="destaque-amarelo">Agora você pode ir direto para a prova, se quiser.</b>` : `Faltaram ${min - final} para liberar. Continue pelas lições ou faça uma mini-prova nova, com outras questões.`}</p>
+        ${passou ? '' : erradasHtml(ainda)}
+        <div style="display:grid;gap:14px;width:100%">
+          ${passou ? `<button class="btn largo" data-l="ir-prova">Ir direto para a prova</button><button class="btn fantasma largo" data-l="ver-caminho">Voltar para a trilha</button>`
+            : `<button class="btn largo" data-l="atalho-refazer">Mini-prova nova</button><button class="btn fantasma largo" data-l="sair">Voltar às lições</button>`}
+        </div></div></div><div></div>`;
+    desenharPlacas($('#licao')); $('#licao .btn').focus();
+    tocarRecap(S.res.slice(), n, passou, recuperadas === n);
+  }
+
   function telaFimProva() {
     if (renderer.inst) renderer.inst.stop();
+    if (S.meta.atalho) return telaFimAtalho();
     const n = S.base.length, pct = Math.round(S.acertos / n * 100), aprovado = pct >= NOTA_PROVA, pid = S.meta.id;
     P.provas = P.provas || {};
     const ant = P.provas[pid] || { melhor: 0, aprovado: false, tentativas: 0 };
@@ -564,10 +673,10 @@
   }
 
   // Estudo: todas as questões da prova com a resposta certa e a explicação (as que você errou primeiro)
-  function telaEstudo(pid, erradas) {
+  function telaEstudo(pid, erradas, idsProprios) {
     if (renderer.inst) renderer.inst.stop();
     const L = LICOES[pid], err = new Set(erradas || []);
-    const ids = L.ids.slice().sort((a, b) => (err.has(b) ? 1 : 0) - (err.has(a) ? 1 : 0));
+    const ids = (idsProprios || L.ids).slice().sort((a, b) => (err.has(b) ? 1 : 0) - (err.has(a) ? 1 : 0));
     S = null;
     document.body.classList.add('em-licao'); $('#licao').hidden = false;
     $('#licao').innerHTML = `<div class="hud"><button class="sair" data-l="estudo-sair" aria-label="Fechar estudo">✕</button>
@@ -580,7 +689,7 @@
           <div class="estudo-resp"><span class="fb-ic"><span>✓</span></span><p>${esc(q.correta)}</p></div>
           <p class="estudo-coment">${esc(q.comentario)}</p></article>`;
       }).join('')}</div></div>
-      <footer class="rodape"><div class="rodape-in"><button class="btn largo" data-l="estudo-prova" data-prova="${pid}">Fazer a prova</button></div></footer>`;
+      <footer class="rodape"><div class="rodape-in"><button class="btn largo" data-l="estudo-prova" data-prova="${pid}">${L.atalho ? 'Tentar a mini-prova de novo' : 'Fazer a prova'}</button></div></footer>`;
     desenharPlacas($('#licao'));
     $('#licao').focus();
     SFX.abrir();
@@ -602,6 +711,7 @@
 
   function telaFim(ok) {
     if (renderer.inst) renderer.inst.stop();
+    if (S.meta.segunda) return telaFimSegunda();
     if (S.meta.infinito) return telaFimInfinito();
     const seg = Math.round((Date.now() - S.inicio) / 1000);
     const tentativas = S.acertos + S.errosSessao.size;
@@ -660,9 +770,18 @@
   $('#licao').addEventListener('click', e => {
     const b = e.target.closest('[data-l],[data-op]'); if (!b) return;
     if (b.dataset.l === 'estudo-sair') { SFX.fechar(); S = null; $('#licao').hidden = true; document.body.classList.remove('em-licao'); return rota(); }
-    if (b.dataset.l === 'estudo-prova') { const pid = b.dataset.prova; return iniciarProva(pid); }
+    if (b.dataset.l === 'estudo-prova') { const pid = b.dataset.prova; return LICOES[pid].atalho ? iniciarAtalho(LICOES[pid].m) : iniciarProva(pid); }
     if (!S) return;
-    if (b.dataset.l === 'prova-estudo') { const f = S.fimProva; return telaEstudo(f.pid, f.erradas); }
+    if (b.dataset.l === 'prova-estudo') { const f = S.fimProva; return telaEstudo(f.pid, f.erradas, f.ids); }
+    if (b.dataset.l === 'atalho-refazer') { const m = S.fimProva.m; return iniciarAtalho(m); }
+    if (b.dataset.l === 'atalho-segunda') return iniciarSegunda();
+    if (b.dataset.l === 'ver-caminho' || b.dataset.l === 'ir-prova') {
+      const m = S.fimProva.m, irProva = b.dataset.l === 'ir-prova';
+      animarLiberacao = m; S = null; $('#licao').hidden = true; document.body.classList.remove('em-licao');
+      if (location.hash !== '#trilha') location.hash = '#trilha'; else rota();
+      if (irProva) setTimeout(() => abrirProva(`m${m}-prova`), reduzMov() ? 50 : 3200);
+      return;
+    }
     if (b.dataset.l === 'prova-refazer') { const pid = S.fimProva.pid; return iniciarProva(pid); }
     if (b.dataset.op !== undefined) return escolher(+b.dataset.op);
     const a = b.dataset.l;
