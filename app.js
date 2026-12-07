@@ -142,6 +142,20 @@
   });
 
   const metadeLicoes = mod => Math.ceil(mod.licoes.length / 2);
+  // Tile "Já sei isso" no meio do caminho: trava até a metade, desbloqueia com animação e não bloqueia a lição seguinte
+  let desbloqueiosPendentes = [];
+  function tileAtalho(mod, feitas, pulou) {
+    const half = metadeLicoes(mod), livre = feitas >= half, provaFeita = !!P.feitas[mod.prova];
+    P.atalhoVisto = P.atalhoVisto || {};
+    const animar = livre && !pulou && !provaFeita && !P.atalhoVisto[mod.m];
+    if (animar) desbloqueiosPendentes.push(mod.m);
+    const est = pulou ? 'feito' : provaFeita ? 'dispensado' : livre ? 'livre' : 'travado';
+    const rot = { feito: 'Atalho usado', dispensado: 'Prova já feita', livre: 'Já sei isso', travado: `${feitas}/${half} lições` }[est];
+    return `<div class="tile-atalho-wrap"><button class="tile-atalho ${est} ${animar ? 'desbloqueando' : ''}" data-acao="${est === 'livre' ? 'atalho' : est === 'travado' ? 'atalho-travado' : ''}" data-mod="${mod.m}" ${est === 'livre' ? '' : 'aria-disabled="true"'}
+        aria-label="Mini-prova Já sei isso: ${est === 'livre' ? 'liberada, faça e vá direto para a prova' : est === 'travado' ? 'libera na metade do módulo' : rot}">
+        <span class="tile-placa"><span class="tile-seta">${est === 'feito' ? '✓' : '»'}</span><span class="tile-cadeado" aria-hidden="true"><i></i></span></span>
+        <span class="tile-rot">${rot}</span>${est === 'livre' ? '<span class="tile-sub">mini-prova</span>' : ''}</button></div>`;
+  }
   function telaTrilha() {
     const offs = [0, 56, 92, 56, 0, -56, -92, -56];
     let atualMarcado = false;
@@ -155,16 +169,14 @@
         const cls = (feito ? 'feito' : liberada ? (atual ? 'atual' : '') : 'bloq') + (pulou && !feito ? ' pulada' : '');
         const rot = feito ? '✓' : (i + 1);
         return `<button class="no ${cls}" style="--dx:${offs[i % offs.length]}px;--i:${i}" data-licao="${id}" ${liberada ? '' : 'aria-disabled="true"'} aria-label="Lição ${i + 1}${feito ? ', concluída' : liberada ? '' : ', bloqueada'}">
-          <span class="losango"></span><span class="rot">${rot}</span>${atual ? '<span class="balao">Começar</span>' : ''}</button>`;
+          <span class="losango"></span><span class="rot">${rot}</span>${atual ? '<span class="balao">Começar</span>' : ''}</button>`
+          + (i === metadeLicoes(mod) - 1 ? tileAtalho(mod, feitas, pulou) : '');
       }).join('');
       const provaFeita = P.feitas[mod.prova];
       const provaLiberada = feitas >= mod.licoes.length || pulou;
       const tentativa = (P.provas || {})[mod.prova];
       return `<section class="modulo">
         <div class="modulo-cab"><div><h2>Módulo ${mod.m}</h2><p>${esc(mod.titulo)}</p></div><span class="pct">${feitas}/${mod.licoes.length}</span></div>
-        ${!pulou && !provaFeita && feitas < mod.licoes.length ? (feitas >= metadeLicoes(mod)
-          ? `<button class="atalho-btn" data-acao="atalho" data-mod="${mod.m}"><span class="atalho-ic" aria-hidden="true">»</span><span><b>Já sei isso</b><small>Faça uma mini-prova de ${TAM_ATALHO} questões e vá direto para a prova</small></span></button>`
-          : `<button class="atalho-btn travado" data-acao="atalho-travado" data-mod="${mod.m}" aria-disabled="true"><span class="atalho-ic" aria-hidden="true">🔒</span><span><b>Já sei isso</b><small>Libera na metade do módulo: ${feitas} de ${metadeLicoes(mod)} lições</small><i class="atalho-barra"><i style="width:${Math.round(feitas / metadeLicoes(mod) * 100)}%"></i></i></span></button>`) : ''}
         <div class="estrada ${animarLiberacao === mod.m ? 'liberando' : ''}" style="--n:${mod.licoes.length}">${nos}
           <button class="no prova ${provaFeita ? 'feito' : provaLiberada ? '' : 'bloq'}" data-licao="${mod.prova}" ${provaLiberada ? '' : 'aria-disabled="true"'} aria-label="Prova do módulo ${mod.m}, ${LICOES[mod.prova].ids.length} questões${provaLiberada ? '' : ', bloqueada até concluir as lições'}" style="--i:${mod.licoes.length}">
             <span class="losango"></span><span class="rot">${provaFeita ? '✓' : provaLiberada ? 'PROVA' : '🔒'}</span>${tentativa && !provaFeita ? `<span class="nota-prova">${tentativa.melhor}%</span>` : ''}${animarLiberacao === mod.m ? '<span class="balao balao-prova">Prova liberada!</span>' : ''}</button>
@@ -285,6 +297,15 @@
     $('#app').innerHTML = aba === 'placas' ? telaPlacas() : aba === 'revisar' ? telaRevisar() : telaTrilha();
     pulsar($('#app'), 'troca');
     desenharPlacas($('#app'));
+    if (aba === 'trilha' && desbloqueiosPendentes.length) {
+      const ms = desbloqueiosPendentes.slice(); desbloqueiosPendentes = [];
+      ms.forEach(m => { P.atalhoVisto[m] = true; });
+      try { localStorage.setItem(CHAVE, JSON.stringify(P)); } catch (e) { }
+      const t = $('.tile-atalho.desbloqueando');
+      if (t && !animarLiberacao) { t.scrollIntoView({ block: 'center', behavior: reduzMov() ? 'auto' : 'smooth' }); rota.rolou = true; }
+      if (!reduzMov()) setTimeout(() => { tom(1100, 0.05, { type: 'square', vol: 0.06 }); tom(700, 0.06, { type: 'square', vol: 0.06, delay: 0.08 }); }, 600); // clique da trava
+      setTimeout(() => { [72, 76, 79, 84, 88].forEach((m, i) => tom(nota(m), 0.12, { vol: 0.08, delay: i * 0.06 })); if (t) confete(t); }, reduzMov() ? 0 : 1150);
+    } else desbloqueiosPendentes = [];
     if (aba === 'trilha' && animarLiberacao) { tocarLiberacao(animarLiberacao); animarLiberacao = null; }
     else if (aba === 'trilha') { const at = $('.no.atual'); if (at && !rota.rolou) { rota.rolou = true; at.scrollIntoView({ block: 'center' }); } }
   }
