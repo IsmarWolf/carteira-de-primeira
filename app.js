@@ -265,9 +265,9 @@
     f.innerHTML = `<div class="folha" role="dialog" aria-modal="true" aria-labelledby="prova-tit">
       <canvas data-desenha="R-1" data-res="48"></canvas>
       <h2 id="prova-tit">${esc(L.titulo.replace('·', '–'))}</h2>
-      <p class="meta">${n} questões. Para passar, acerte pelo menos ${min} (${NOTA_PROVA}%).<br>Durante a prova não aparece se você acertou: o resultado sai no fim.${t ? `<br>Sua melhor nota: <b>${t.melhor}%</b>${t.aprovado ? ' (aprovado)' : ''}` : ''}</p>
+      <p class="meta">${n} questões. Para passar, acerte pelo menos ${min} (${NOTA_PROVA}%).<br>Durante a prova não aparece se você acertou: o resultado sai no fim.<br>"Treinar antes" usa questões das lições do módulo, nunca as da prova.${t ? `<br>Sua melhor nota: <b>${t.melhor}%</b>${t.aprovado ? ' (aprovado)' : ''}` : ''}</p>
       <div class="acoes"><button class="btn largo" data-acao="prova-comecar" data-prova="${pid}">Começar a prova</button>
-      <button class="btn azul largo" data-acao="prova-estudar" data-prova="${pid}">Estudar antes</button>
+      <button class="btn azul largo" data-acao="prova-treinar" data-prova="${pid}">Treinar antes</button>
       <button class="btn fantasma largo" data-acao="fechar">Agora não</button></div></div>`;
     f.hidden = false; SFX.abrir(); desenharPlacas(f); $('.folha .btn', f).focus();
   }
@@ -337,7 +337,7 @@
     if (a === 'atalho') return abrirAtalho(+t.dataset.mod);
     if (a === 'atalho-comecar') { fecharFolha(); return iniciarAtalho(+t.dataset.mod); }
     if (a === 'prova-comecar') { fecharFolha(); return iniciarProva(t.dataset.prova); }
-    if (a === 'prova-estudar') { fecharFolha(); return telaEstudo(t.dataset.prova, []); }
+    if (a === 'prova-treinar') { fecharFolha(); return treinarModulo(t.dataset.prova); }
     if (a === 'quiz-placas') return iniciar(quizPlacas(PlacasCTB.lista()), { titulo: 'Quiz de placas' });
     if (a === 'quiz-grupo') return iniciar(quizPlacas(PlacasCTB.lista(filtroPlacas)), { titulo: 'Quiz de ' + GRUPOS[filtroPlacas] });
     if (a === 'questoes-placas') return iniciar(embaralhar(Object.values(qsPorPlaca).flat()).slice(0, TAM_LICAO).map(id => ({ tipo: 'q', q: POR_ID[id] })), { titulo: 'Questões com placa' });
@@ -630,7 +630,7 @@
         ${erradasHtml(S.fimProva.erradas)}
         <div style="display:grid;gap:14px;width:100%">
           ${passou ? `<button class="btn largo" data-l="ir-prova">Ir direto para a prova</button><button class="btn fantasma largo" data-l="ver-caminho">Voltar para a trilha</button>`
-            : `<button class="btn largo" data-l="atalho-segunda">Responder de novo as ${S.fimProva.erradas.length} que errei</button><button class="btn azul largo" data-l="prova-estudo">Só estudar as respostas</button><button class="btn fantasma largo" data-l="sair">Voltar às lições</button>`}
+            : `<button class="btn largo" data-l="atalho-segunda">Responder de novo as ${S.fimProva.erradas.length} que errei</button><button class="btn fantasma largo" data-l="sair">Voltar às lições</button>`}
         </div></div></div><div></div>`;
     desenharPlacas($('#licao')); $('#licao .btn').focus();
     tocarRecap(S.res.slice(), n, passou, pct === 100);
@@ -684,8 +684,8 @@
         <p class="sub" style="margin:0">Você acertou ${S.acertos} de ${n} (${pct}%). ${aprovado ? `Prova do módulo concluída.` : `Para passar são ${min} acertos (${NOTA_PROVA}%). Estude as explicações e faça a prova de novo.`}</p>
         <div class="placar"><div class="${aprovado ? 'recorde' : ''}"><b>${pct}%</b><span>nota</span></div><div><b>${NOTA_PROVA}%</b><span>mínimo</span></div><div><b>${aprovado ? '+' + S.xp : 0}</b><span>XP</span></div><div><b>${P.provas[pid].tentativas}</b><span>tentativa${P.provas[pid].tentativas > 1 ? 's' : ''}</span></div></div>
         <div style="display:grid;gap:14px;width:100%">
-          ${aprovado ? `<button class="btn largo" data-l="sair">Continuar</button><button class="btn fantasma largo" data-l="prova-estudo">Ver as respostas</button>`
-            : `<button class="btn azul largo" data-l="prova-estudo">Estudar as respostas</button><button class="btn largo" data-l="prova-refazer">Refazer a prova</button><button class="btn fantasma largo" data-l="sair">Sair</button>`}
+          ${aprovado ? `<button class="btn largo" data-l="sair">Continuar</button>`
+            : `<button class="btn azul largo" data-l="prova-temas">Estudar os temas que errei</button><button class="btn largo" data-l="prova-refazer">Refazer a prova</button><button class="btn fantasma largo" data-l="sair">Sair</button>`}
         </div></div></div><div></div>`;
     desenharPlacas($('#licao'));
     $('#licao .btn').focus();
@@ -694,14 +694,47 @@
   }
 
   // Estudo: todas as questões da prova com a resposta certa e a explicação (as que você errou primeiro)
-  function telaEstudo(pid, erradas, idsProprios) {
+  // Questões das LIÇÕES do mesmo módulo parecidas com as que a pessoa errou na prova (mesma placa, mesma cena ou mesmas palavras).
+  // As questões da prova nunca aparecem com resposta.
+  const PARADAS = new Set('a o os as de da do das dos e em no na nos nas um uma para por com que se ao qual quais deve o condutor motorista via ser como sua seu mais'.split(' '));
+  const palavras = t => new Set(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !PARADAS.has(w)));
+  const chaveCena = q => q.cena_pixel ? (q.cena_pixel.tema || q.cena_pixel.acao_veiculos) : '';
+  function parecidas(pid, erradas) {
+    const m = +pid.match(/m(\d+)/)[1];
+    const banco = Q.filter(q => q.parte === 1 && q.modulo === m);
+    const escolhidas = [];
+    for (const id of erradas) {
+      const e = POR_ID[id], pe = palavras(e.pergunta + ' ' + e.correta), pp = palavras(e.pergunta), rc = palavras(e.correta);
+      const jac = (a, b) => { let i = 0; for (const w of a) if (b.has(w)) i++; return i / Math.max(1, a.size + b.size - i); };
+      // não entrega a resposta: descarta questões das lições que são praticamente a mesma pergunta ou têm a mesma resposta
+      const quaseIgual = q => q.correta.trim().toLowerCase() === e.correta.trim().toLowerCase() || jac(palavras(q.correta), rc) >= 0.6 || jac(palavras(q.pergunta), pp) >= 0.6;
+      const ranking = banco.filter(q => !escolhidas.includes(q.id) && !quaseIgual(q)).map(q => {
+        let sc = 0; for (const w of palavras(q.pergunta + ' ' + q.correta)) if (pe.has(w)) sc++;
+        if (e.placa_id && q.placa_id && PlacasCTB.normalizar(e.placa_id) === PlacasCTB.normalizar(q.placa_id)) sc += 6;
+        if (chaveCena(e) && chaveCena(e) === chaveCena(q)) sc += 2;
+        return [sc, q.id];
+      }).filter(x => x[0] >= 3).sort((a, b) => b[0] - a[0]);
+      ranking.slice(0, 2).forEach(x => escolhidas.push(x[1]));
+    }
+    if (escolhidas.length < 6) for (const q of embaralhar(banco)) { if (!escolhidas.includes(q.id)) escolhidas.push(q.id); if (escolhidas.length >= 6) break; }
+    return escolhidas;
+  }
+  function treinarModulo(pid) {
+    const m = +pid.match(/m(\d+)/)[1];
+    const banco = Q.filter(q => q.parte === 1 && q.modulo === m);
+    const errosDoModulo = banco.filter(q => P.erros.includes(q.id));
+    const ids = [...embaralhar(errosDoModulo), ...embaralhar(banco.filter(q => !P.erros.includes(q.id)))].slice(0, TAM_LICAO).map(q => q.id);
+    iniciar(ids.map(id => ({ tipo: 'q', q: POR_ID[id] })), { titulo: `Treino do módulo ${m}` });
+  }
+
+  function telaEstudo(pid, erradas, idsProprios, temas) {
     if (renderer.inst) renderer.inst.stop();
     const L = LICOES[pid], err = new Set(erradas || []);
     const ids = (idsProprios || L.ids).slice().sort((a, b) => (err.has(b) ? 1 : 0) - (err.has(a) ? 1 : 0));
     S = null;
     document.body.classList.add('em-licao'); $('#licao').hidden = false;
     $('#licao').innerHTML = `<div class="hud"><button class="sair" data-l="estudo-sair" aria-label="Fechar estudo">✕</button>
-        <div class="estudo-tit"><b>Estudar: ${esc(L.titulo)}</b><span>${ids.length} questões${err.size ? ` · ${err.size} que você errou primeiro` : ''}</span></div></div>
+        <div class="estudo-tit"><b>${temas ? 'Estudar os temas que você errou' : 'Estudar: ' + esc(L.titulo)}</b><span>${temas ? `${ids.length} questões parecidas, das lições do módulo (as da prova não aparecem)` : `${ids.length} questões${err.size ? ` · ${err.size} que você errou primeiro` : ''}`}</span></div></div>
       <div class="palco"><div class="palco-in estudo">${ids.map((id, k) => {
         const q = POR_ID[id], pls = (q.placas && q.placas.length ? q.placas : [q.placa_id]).filter(c => c && PlacasCTB.info(c)).map(c => PlacasCTB.normalizar(c));
         return `<article class="cartao-estudo ${err.has(id) ? 'errou' : ''}">
@@ -793,7 +826,7 @@
     if (b.dataset.l === 'estudo-sair') { SFX.fechar(); S = null; $('#licao').hidden = true; document.body.classList.remove('em-licao'); return rota(); }
     if (b.dataset.l === 'estudo-prova') { const pid = b.dataset.prova; return LICOES[pid].atalho ? iniciarAtalho(LICOES[pid].m) : iniciarProva(pid); }
     if (!S) return;
-    if (b.dataset.l === 'prova-estudo') { const f = S.fimProva; return telaEstudo(f.pid, f.erradas, f.ids); }
+    if (b.dataset.l === 'prova-temas') { const f = S.fimProva; return telaEstudo(f.pid, [], parecidas(f.pid, f.erradas), true); }
     if (b.dataset.l === 'atalho-refazer') { const m = S.fimProva.m; return iniciarAtalho(m); }
     if (b.dataset.l === 'atalho-segunda') return iniciarSegunda();
     if (b.dataset.l === 'ver-caminho' || b.dataset.l === 'ir-prova') {
